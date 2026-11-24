@@ -230,7 +230,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div id="savedInfo"></div>
     <button class="btn ghost" id="clearDay" style="margin-top:8px">Clear the selected day</button>
   </div>
-  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 23 · 18-11-2026</p>
+  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 24 · 24-11-2026</p>
 </div>
 
 <div id="report"></div>
@@ -1289,7 +1289,18 @@ async function buildReport() {
     while (fs > 6 && (t.offsetHeight > el.clientHeight - 2 || t.offsetWidth > (el.clientWidth - 8) * 0.95)) el.style.fontSize = (fs -= 0.5) + 'px';
   }
 }
+// Picture quality, the same rule as Concrete Dispatching: the on-page preview is 2x; a picture that is saved,
+// copied or shared (made inside hdDraw) is up to 4x, under the browser's canvas limit (iPhone ~16 M px,
+// others 50 M), with the long side at most 4096 px = what WhatsApp HD sends without shrinking it.
+let PIC_HD = 0;
+function picS(W, H, hd = PIC_HD > 0) {     // W, H = the picture's size in drawing units (CSS px)
+  if (!hd) return 2;
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return Math.max(1, Math.min(4, Math.sqrt((ios ? 16e6 : 50e6) / (W * H)), 4096 / Math.max(W, H)));
+}
+const hdDraw = async f => { PIC_HD++; try { return await f(); } finally { PIC_HD--; } };
 async function reportBlob() {
+  const hd = PIC_HD > 0;                    // read before the first await: hdDraw's count may change meanwhile
   if (!window.html2canvas) await loadScript(H2C);
   // the sheet's fonts must be ready before the report is laid out (long comments are measured to fit) and drawn
   await Promise.all(['400 16px "ADLaM Display"', '400 16px Carlito', '700 16px Carlito', '400 16px "Archivo Black"', '600 16px Barlow']
@@ -1297,8 +1308,8 @@ async function reportBlob() {
   await buildReport();
   await document.fonts.ready;
   await Promise.all([...$('#report').querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-  // twice the sheet's own size, so the small text stays sharp after WhatsApp shrinks the picture
-  const canvas = await html2canvas($('#report'), {scale: 2, backgroundColor: '#ffffff', logging: false});
+  const box = $('#report').getBoundingClientRect(), S = picS(box.width, box.height, hd);   // the whole box html2canvas draws
+  const canvas = await html2canvas($('#report'), {scale: S, backgroundColor: '#ffffff', logging: false});
   return new Promise(r => canvas.toBlob(r, 'image/png'));
 }
 // The image is made once and reused by Open / Share / Copy until something in the month changes
@@ -1306,7 +1317,8 @@ let IMG = null;
 function reportImage() {
   if (M.ytdBase == null) toast('YTD is empty: set "YTD before this month" in ⚙', 3500);
   const key = DAY + JSON.stringify(M);
-  if (!IMG || IMG.key !== key) IMG = {key, blob: reportBlob().then(b => {
+  // Open / Share / Copy all send the picture on: always the HD one
+  if (!IMG || IMG.key !== key) IMG = {key, blob: hdDraw(reportBlob).then(b => {
     $('#previewImg').src = URL.createObjectURL(b); $('#preview').classList.remove('hidden'); return b; })};
   IMG.blob.catch(() => { IMG = null; });
   return IMG.blob;
