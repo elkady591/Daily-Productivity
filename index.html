@@ -231,7 +231,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div id="savedInfo"></div>
     <button class="btn ghost" id="clearDay" style="margin-top:8px">Clear the selected day</button>
   </div>
-  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 25 · 11-12-2026</p>
+  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 26 · 11-12-2026</p>
 </div>
 
 <div id="report"></div>
@@ -590,6 +590,8 @@ const NOT_PRODUCTION = /waste|rejected\s*&?\s*transferred|مرفوض|هالك/i;
 // "Trucks Tracking" tab: its "Available Trucks" column is the list of our own mixers (101, 102 … 134).
 // Only these count as working trucks; any other number (e.g. 188) is shown apart and not counted.
 const FLEET_TAB = '1257690697';
+// the same list written down, used when the tab's list can't be read (so the red "did not load" trucks always show)
+const FLEET_FALLBACK = '101 102 103 104 105 106 107 108 110 111 113 114 115 116 118 121 122 123 124 125 126 127 130 133 134'.split(' ');
 let DISP = null;   // {at, days: {'2026-11-08': {trucks: Map(truck → loads), other: Map, q: [L1..V5 m³]}}}
 function readFleet(txt) {
   const rows = txt.split(/\r?\n/).map(csvLine); let best = [];
@@ -647,7 +649,7 @@ async function loadDispatch() {
       const r = await fetch(`https://docs.google.com/spreadsheets/d/${DISPATCH_SHEET}/export?format=csv&gid=${gid}${range}`, {cache: 'no-store'});
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
     const [fleetTxt, ...texts] = await Promise.all([get(FLEET_TAB, '&range=A1:AU120').catch(() => ''), ...DISPATCH_TABS.map(g => get(g))]);
-    const fleet = readFleet(fleetTxt);
+    const fleet = readFleet(fleetTxt) || new Set(FLEET_FALLBACK);
     DISP = {at: Date.now(), fleet, days: readDispatch(texts, fleet)};
     loadDispatch.err = null;
   } catch (err) { loadDispatch.err = err.message; }
