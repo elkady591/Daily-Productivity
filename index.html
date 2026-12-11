@@ -65,6 +65,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   border:1px solid var(--line);font-weight:700;font-size:14px}
 .tks .tk small{font-size:11px;font-weight:600;color:var(--muted)}
 .tks .tk.odd{border-color:var(--accent);color:var(--accent)}
+.tks .tk.idle{border-color:var(--bad);color:var(--bad)}
 .tks .oth{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px}
 .tks .ow{font-size:13px;color:var(--muted)}.tks .ow b{color:var(--accent)}
 .field{display:flex;align-items:center;gap:8px;margin-bottom:10px}
@@ -230,7 +231,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div id="savedInfo"></div>
     <button class="btn ghost" id="clearDay" style="margin-top:8px">Clear the selected day</button>
   </div>
-  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 24 · 24-11-2026</p>
+  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 25 · 11-12-2026</p>
 </div>
 
 <div id="report"></div>
@@ -646,7 +647,8 @@ async function loadDispatch() {
       const r = await fetch(`https://docs.google.com/spreadsheets/d/${DISPATCH_SHEET}/export?format=csv&gid=${gid}${range}`, {cache: 'no-store'});
       if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); };
     const [fleetTxt, ...texts] = await Promise.all([get(FLEET_TAB, '&range=A1:AU120').catch(() => ''), ...DISPATCH_TABS.map(g => get(g))]);
-    DISP = {at: Date.now(), days: readDispatch(texts, readFleet(fleetTxt))};
+    const fleet = readFleet(fleetTxt);
+    DISP = {at: Date.now(), fleet, days: readDispatch(texts, fleet)};
     loadDispatch.err = null;
   } catch (err) { loadDispatch.err = err.message; }
   loadDispatch.busy = false; btn.disabled = false; btn.textContent = '↻ From Concrete Dispatching';
@@ -664,7 +666,8 @@ function applyDispatch() {
       if (monthKey(d) !== M._mk || d < yesterday || d > today) continue;
       const auto = {trucks: o.trucks.size, plants: o.q.map(v => v > 0), prod: Math.round(o.q.reduce((a, b) => a + b, 0) * 100) / 100,
         list: [...o.trucks].sort((a, b) => a[0] - b[0]),    // [[truck, loads], …] to show which trucks were counted
-        other: [...o.other].sort((a, b) => a[0] - b[0])};   // numbers not in our mixer list: shown, never counted
+        other: [...o.other].sort((a, b) => a[0] - b[0]),   // numbers not in our mixer list: shown, never counted
+        idle: DISP.fleet ? [...DISP.fleet].filter(id => !o.trucks.has(id)).sort((a, b) => a - b) : []};   // our mixers that did not load
       const r = M.days[d] || {}, was = r.auto || {}, before = JSON.stringify(r);
       const next = {...r, auto};
       if (r.trucks == null || same(r.trucks, was.trucks)) next.trucks = auto.trucks;
@@ -687,12 +690,12 @@ function dispInfo() {
   const yours = ['trucks', 'plants', 'prod'].filter(k => !same(r[k], a[k])).length;
   $('#dispInfo').textContent = `From Concrete Dispatching (8 AM → 8 AM): ${a.trucks} trucks · ${PLANTS.filter((_, i) => a.plants[i]).join(' ') || 'no plants'} · ${fmt(a.prod)} m³`
     + (yours ? ' · your changes kept' : '');
-  dispTrucks(a.list, a.other);
+  dispTrucks(a.list, a.other, a.idle);
 }
 // the counted trucks, each with its loads; numbers that are not our mixers (e.g. 188) are listed apart, not counted
 // the list stays hidden until "Show trucks" is tapped, and hides again when the day changes or the app opens
 let TKS_OPEN = false, TKS_DAY = null;
-function dispTrucks(list, other = []) {
+function dispTrucks(list, other = [], idle = []) {
   const box = $('#dispTrucks'), btn = $('#tksBtn');
   if (TKS_DAY !== DAY) { TKS_OPEN = false; TKS_DAY = DAY; }
   const any = list && (list.length || other.length);
@@ -702,8 +705,10 @@ function dispTrucks(list, other = []) {
   const loads = list.reduce((s, [, n]) => s + n, 0);
   // each load of a truck that is not ours: plant, date, departure time, m³ and the row in that plant's tab
   const where = l => Array.isArray(l) ? l.map(v => `<div class="ow"><b>${v.p}</b> · ${v.d} · ${v.t} · ${fmt(v.q)} m³ · row ${v.row}</div>`).join('') : '';
-  box.innerHTML = `<div class="tt">${list.length} trucks · ${loads} loads (the small number = loads)</div><div class="tg">`
-    + list.map(([t, n]) => `<span class="tk">${t}<small>×${n}</small></span>`).join('') + '</div>'
+  box.innerHTML = `<div class="tt">${list.length} trucks · ${loads} loads (the small number = loads)`
+    + (idle.length ? ` · <span style="color:var(--bad)">${idle.length} did not load (red)</span>` : '') + `</div><div class="tg">`
+    + list.map(([t, n]) => `<span class="tk">${t}<small>×${n}</small></span>`).join('')
+    + idle.map(t => `<span class="tk idle">${t}</span>`).join('') + '</div>'
     + (other.length ? `<div class="tt" style="margin-top:8px">Not our mixers, not counted:</div>`
       + other.map(([t, l]) => `<div class="oth"><span class="tk odd">${t}<small>×${Array.isArray(l) ? l.length : l}</small></span>${where(l)}</div>`).join('') : '');
   box.classList.remove('hidden');
