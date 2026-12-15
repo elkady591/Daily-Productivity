@@ -231,7 +231,7 @@ button{font:inherit;color:inherit;cursor:pointer}
     <div id="savedInfo"></div>
     <button class="btn ghost" id="clearDay" style="margin-top:8px">Clear the selected day</button>
   </div>
-  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 26 · 11-12-2026</p>
+  <p style="text-align:center;margin:14px 0 0;color:var(--muted);font-size:13px">Version 27 · 15-12-2026</p>
 </div>
 
 <div id="report"></div>
@@ -932,6 +932,10 @@ async function fillExcel(buf) {
     const made = {};
     const paint = r => { const c = cellEl('T' + r), s = c.getAttribute('s') || '0';
       if (!(s in made)) { const x = xfList[+s].cloneNode(true); x.setAttribute('fillId', yellow); x.setAttribute('applyFill', '1');
+        // a long comment is shrunk to fit its one-row cell (like the report picture), not wrapped onto a second line that the row cuts off
+        let al = [...x.children].find(k => k.localName === 'alignment');
+        if (!al) { al = styles.createElementNS(NS, 'alignment'); x.appendChild(al); }
+        al.removeAttribute('wrapText'); al.setAttribute('shrinkToFit', '1'); x.setAttribute('applyAlignment', '1');
         xfs.appendChild(x); xfList.push(x); made[s] = xfList.length - 1; xfs.setAttribute('count', xfList.length); }
       c.setAttribute('s', made[s]); };
     for (const r of commentRows) {
